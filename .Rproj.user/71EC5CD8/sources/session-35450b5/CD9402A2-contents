@@ -1,0 +1,215 @@
+---
+title: "Project 1"
+author: "Allison Voto"
+format: 
+  html:
+    embedded-resources: true
+---
+
+## Let's get set up!
+Here, I'm going to load in my libraries and then read in the data I'm going to use.
+```{r}
+library(tidyverse)
+library(here)
+here()
+
+#dataset itself advised to add the skip = 5 part
+data <- read_csv(here("Project 1 Data/FC.logistic.csv"), skip = 5)
+
+results <- read_csv(here("Project 1 Data/LI.results.csv"), skip = 5)
+results
+conditions <- read_csv(here("Project 1 Data/LI.conditions.csv"))
+conditions
+signtest <- read_csv(here("Project 1 Data/FC.signtest.csv"), skip = 5)
+signtest
+```
+I'm going to start by analyzing the 'results' dataset, which is formed from the LI test. In this test, participants were asked to rate sentences on a scale of 1-7. 
+In the data, the ratings are listed in the 'judgment' column. The 'item' column shows which experiment was completed. 
+
+According to the data, "This contains the results of the Likert scale (7-point) task. The judgment column contains the participants' raw ratings. The zscores column contains the z-score transformed ratings. The survey column indicates which of the experiments the participant completed in the format experiment[1-3].version[1-8]. The order column indicates the presentation order of the item (1-6 were practice items and are not included in the data set)."
+
+
+## Let's learn more about the data!
+Just to learn more about the data, I sorted by item to find out how many sentences there are.
+```{r}
+results |> 
+  group_by(item) |> 
+  count()
+```
+There appear to be 12 or 13 of each example sentence, referred to here by 'item.' However, there also appear to be 2,384 unique sentences, which is a lot. 
+
+
+Firt, I want to find out the average rating of each participant. To do this, I want to start by figuring out how many participants there are.
+```{r}
+results
+results |> 
+  group_by(participant) |> 
+  count()
+```
+There appear to be 304 participants, each with 100 pieces of data.
+
+```{r}
+results <- results |> 
+  arrange(item)
+```
+To figure out their average rating, I did this:
+```{r}
+#?pivot_wider
+results_wide <- results |> 
+  pivot_wider(
+    names_from = participant,
+    values_from = judgment
+  )
+
+participant_means <- results |> 
+  group_by(participant) |> 
+  summarize(participant_means = mean(judgment, na.rm = TRUE))
+participant_means
+```
+```{r}
+participant_means |> 
+  ggplot(aes(x = participant, y = participant_means)) +
+  geom_point() +
+  labs(title = "Mean Rating by Participant",
+       x = "Participant ID Number",
+       y = "Mean Rating")
+```
+This does show a few outliers who have very low average judgments, so it could be useful to analyze these outliers and see if they are skewing the overall data in some way. 
+
+## Data Analysis
+
+# Let's compare the ratings for the 'good' and 'bad' sentences!
+First, let's find the average rating for each sentence/item!
+```{r}
+item_means <- results |>
+  group_by(item) |> 
+  summarize(item_means = mean(judgment, na.rm = TRUE))
+item_means
+```
+Next, I want to join the conditions database and the items_means database to show the means next to each pair.
+In order to do this, I need to mutate item_means from dbr to character so I can join them.
+
+```{r}
+item_means <- item_means |> 
+  mutate(item_means = as.character(item_means))
+```
+Next, I want to join them together in order to add the means from item_means to the conditions database.
+
+```{r}
+#?left_join
+
+item_means
+conditions 
+
+pairs_means <- conditions |> 
+  left_join(item_means,
+    join_by(bad == item)) |> 
+  rename(bad_means = item_means) |> 
+  left_join(item_means,
+    join_by(good == item)) |> 
+  rename(good_means = item_means)
+pairs_means
+```
+First, let's take a look at this data by taking an average mean for all bad_means and all good_means
+```{r}
+pairs_means <- pairs_means |> 
+  mutate(bad_means = as.numeric(bad_means)) |> 
+  mutate(good_means = as.numeric(good_means))
+
+total_bad_mean <- pairs_means |> 
+  summarize(bad_means = mean(bad_means, na.rm = TRUE))
+
+total_good_mean <- pairs_means |> 
+  summarize(good_means = mean(good_means, na.rm = TRUE))
+
+total_bad_mean
+total_good_mean
+```
+Let's visualize that data!
+```{r}
+total <- c(total_bad_mean, total_good_mean)
+
+```
+
+
+Next, I want to graph the data.
+```{r}
+pairs_means
+
+pairs_means_long <- pivot_longer(pairs_means,
+                        cols = c(bad_means, good_means),
+                        names_to = "type",
+                        values_to = "mean_value")
+
+
+pairs_means_long |> 
+  ggplot(aes(x = type, y = mean_value)) +
+  geom_point(size = 1) +
+  labs(title = "Means of Good vs Bad Sentences",
+       x = "Sentence Type",
+       y = "Mean Value") +
+  theme(panel.background = element_rect(color = "pink"))
+
+```
+It's clear that there is a difference between the 'good' and 'bad' sentences!
+
+# Next, signtest!
+Now, I want to analyze the 'signtest' data. As part of this data, the participants were asked to choose one sentence out of the pair that was more acceptable. IF the participant chose sentence 1, the judgement column has a '1' and if they choose sentence 2, the column contains a '2'. 
+
+This contains the results of the forced-choice task formatted for a sign test. The judgment column indicates which of the two items in the pair the participant chose (1 for the first, 2 for the second). The expected column indicates which of the two items we would expect the participant to choose based on the judgments reported in LI. The pattern column is 1 if the participant's judgment matches the expected judgment, and 0 if the participant's judgment does not match the expected judgment.
+```{r}
+signtest |> 
+  arrange(item)
+```
+First, I'd like to show just overall accuracy with a graph. 
+```{r}
+signtest |> 
+  group_by(pattern) |> 
+  count()
+```
+Looks like there are 1638 'unexpected' judgments and 13712 'expected' judgments. Looks like they were generally accurate in their predictions! The expected results far outnumber the unexpected results.
+
+Next, let's visualize this! R thinks that the 'pattern' column is continuous because it's numbers, but I actually want this graph to just show the options '1' and '2', so I'm converting the column to character. 
+```{r}
+signtest |> 
+  mutate(pattern = as.character(pattern)) |> 
+  ggplot(aes(x = pattern)) +
+  geom_bar() +
+  scale_x_discrete(labels = c("Unexpected", "Expected")) +
+  labs(title = "Comparing Expected vs. Unexpected Result",
+       x = "Judgment Pattern",
+       y = "Count")
+  
+```
+
+Next, I want to analyze a combination.
+```{r}
+signtest <- signtest |> 
+  mutate(pattern = as.numeric(pattern)) |> 
+  mutate(item = as.character(item))
+results
+results |> 
+  left_join(select(signtest, judgment, item, pattern), join_by(item == item)) |> 
+  rename(
+    scale_judgment = judgment.x,
+    forced_judgment = judgment.y
+  )
+```
+
+ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

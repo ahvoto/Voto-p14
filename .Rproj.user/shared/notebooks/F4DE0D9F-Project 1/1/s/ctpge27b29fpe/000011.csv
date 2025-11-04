@@ -1,0 +1,2 @@
+"0","conditions <- read_csv(here(""Project 1 Data/LI.conditions.csv""))"
+"0","conditions"
